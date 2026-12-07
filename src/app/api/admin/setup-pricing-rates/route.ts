@@ -36,26 +36,57 @@ export async function GET() {
       CREATE UNIQUE INDEX IF NOT EXISTS "pricing_rates_service_key" ON "pricing_rates"("service");
     `);
 
-    const defaultRates: { service: string; unitLabel: string }[] = [
-      { service: "Roofing", unitLabel: "square (100 sq ft)" },
+    const defaultRates: {
+      service: string;
+      unitLabel: string;
+      ratePerUnit?: number;
+      flatFee?: number;
+      minimumPrice?: number;
+      notes?: string;
+    }[] = [
+      { service: "Roofing", unitLabel: "square (100 sq ft)", notes: "Custom quote — priced per job." },
       { service: "Siding", unitLabel: "square (100 sq ft)" },
-      { service: "Gutter Cleaning", unitLabel: "linear foot" },
-      { service: "Gutter Installation", unitLabel: "linear foot" },
-      { service: "Gutter Repair", unitLabel: "linear foot" },
-      { service: "Gutter Guards", unitLabel: "linear foot" },
-      { service: "Downspout Installation", unitLabel: "downspout" },
-      { service: "Downspout Repair", unitLabel: "downspout" },
-      { service: "Soffit & Fascia Repair", unitLabel: "linear foot" },
-      { service: "Windows", unitLabel: "window" },
-      { service: "Painting", unitLabel: "sq ft" },
-      { service: "Pressure Washing", unitLabel: "sq ft" },
+      {
+        service: "Gutter Cleaning",
+        unitLabel: "linear foot",
+        minimumPrice: 150,
+        notes:
+          "Tiered flat pricing: $150 bungalow/small house, $250 two-storey under 2,500 sq ft, $350 larger homes. The $150 floor is used by default — adjust manually by house size.",
+      },
+      {
+        service: "Gutter Installation",
+        unitLabel: "linear foot",
+        ratePerUnit: 15,
+        notes: "Rate ranges $15–$18/linear foot depending on scope. $15 (low end) used as the default — adjust upward for harder jobs.",
+      },
+      { service: "Gutter Repair", unitLabel: "linear foot", minimumPrice: 200, notes: "Minimum charge $200, no fixed per-foot rate." },
+      {
+        service: "Gutter Guards",
+        unitLabel: "linear foot",
+        ratePerUnit: 7,
+        notes: "Material tiers: Aluminum $7/lf, Stainless Steel $9/lf, Leaf Filter/Micro Mesh $12/lf. Aluminum (cheapest) used as default — change per job material.",
+      },
+      {
+        service: "Downspout Installation",
+        unitLabel: "downspout",
+        minimumPrice: 250,
+        notes: "Minimum $250 for 1-storey, $450 for 2-storey. The $250 floor is used by default — adjust manually by house size.",
+      },
+      { service: "Downspout Repair", unitLabel: "downspout", minimumPrice: 200, notes: "Minimum charge $200." },
+      { service: "Soffit & Fascia Repair", unitLabel: "linear foot", notes: "Custom quote — priced per job." },
+      { service: "Windows", unitLabel: "window", minimumPrice: 150, notes: "Starts at $150, up to $500 depending on scope." },
+      { service: "Painting", unitLabel: "sq ft", notes: "Custom quote based on rooms/scope." },
+      { service: "Pressure Washing", unitLabel: "sq ft", minimumPrice: 150, notes: "Starts at $150, up to $500 depending on scope." },
     ];
 
     for (const rate of defaultRates) {
+      const { service, unitLabel, ...overrides } = rate;
       await prisma.pricingRate.upsert({
-        where: { service: rate.service },
-        update: {},
-        create: rate,
+        where: { service },
+        // Always re-apply the known values on this one-time run — safe
+        // because this route is deleted right after use.
+        update: { unitLabel, ...overrides },
+        create: { service, unitLabel, ...overrides },
       });
     }
 
