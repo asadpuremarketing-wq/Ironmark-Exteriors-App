@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import type { PricingRateDTO } from "@/lib/pricing";
 import { estimateJobValue } from "@/lib/pricing";
@@ -14,10 +14,11 @@ function isConfigured(r: PricingRateDTO) {
 }
 
 export default function EstimatorView({ rates }: { rates: PricingRateDTO[] }) {
-  const configuredRates = rates.filter(isConfigured);
-  const [serviceId, setServiceId] = useState(configuredRates[0]?.id ?? "");
-  const [tierId, setTierId] = useState<string | null>(configuredRates[0]?.tiers[0]?.id ?? null);
+  const [serviceId, setServiceId] = useState(rates[0]?.id ?? "");
+  const [tierId, setTierId] = useState<string | null>(rates[0]?.tiers[0]?.id ?? null);
   const [quantity, setQuantity] = useState("");
+  const [useCustomPrice, setUseCustomPrice] = useState(!isConfigured(rates[0]));
+  const [customPrice, setCustomPrice] = useState("");
 
   const rate = rates.find((r) => r.id === serviceId);
   const hasTiers = Boolean(rate && rate.tiers.length > 0);
@@ -34,30 +35,44 @@ export default function EstimatorView({ rates }: { rates: PricingRateDTO[] }) {
   const quantityNum = Number(quantity);
   const hasValidQuantity = quantity.trim() !== "" && Number.isFinite(quantityNum) && quantityNum >= 0;
 
+  const customPriceNum = Number(customPrice);
+  const hasValidCustomPrice = customPrice.trim() !== "" && Number.isFinite(customPriceNum) && customPriceNum >= 0;
+
   function handleSelectService(id: string) {
     setServiceId(id);
     const next = rates.find((r) => r.id === id);
     setTierId(next?.tiers[0]?.id ?? null);
     setQuantity("");
+    setCustomPrice("");
+    // Services with no rate/tiers configured (e.g. Roofing — custom quote
+    // only) go straight to custom-price mode since there's nothing to
+    // compute from.
+    setUseCustomPrice(!isConfigured(next ?? rates[0]));
   }
 
-  const result = useMemo(() => {
-    if (!activeFormula) return null;
-    if (needsQuantity && !hasValidQuantity) return null;
-    return estimateJobValue(needsQuantity ? quantityNum : 0, activeFormula);
-  }, [activeFormula, needsQuantity, hasValidQuantity, quantityNum]);
+  // Custom price always wins when it's on — it replaces the computed
+  // result rather than combining with it, per how this is meant to work:
+  // typing a custom number cancels the automatic calculation entirely.
+  const computed =
+    !useCustomPrice && activeFormula && (!needsQuantity || hasValidQuantity)
+      ? estimateJobValue(needsQuantity ? quantityNum : 0, activeFormula)
+      : null;
+  const result = useCustomPrice
+    ? hasValidCustomPrice
+      ? { estimate: customPriceNum, raw: customPriceNum, hitMinimum: false }
+      : null
+    : computed;
 
-  if (configuredRates.length === 0) {
+  if (rates.length === 0) {
     return (
       <div className="rounded-xl border border-dashed border-ink-900/15 bg-ink-950/[0.02] p-6 text-center">
-        <p className="text-sm font-semibold text-ink-900">No pricing rates set up yet</p>
+        <p className="text-sm font-semibold text-ink-900">No services set up yet</p>
         <p className="mt-1 text-sm text-ink-900/50">
           Go to{" "}
           <Link href="/settings" className="font-semibold text-brand-electric hover:underline">
             Settings
           </Link>{" "}
-          and enter your rate per unit (or add tiers) for at least one service before the Estimator can suggest a
-          quote.
+          first.
         </p>
       </div>
     );
@@ -72,15 +87,16 @@ export default function EstimatorView({ rates }: { rates: PricingRateDTO[] }) {
           onChange={(e) => handleSelectService(e.target.value)}
           className="rounded-lg border border-ink-900/15 px-3.5 py-2.5 text-sm text-ink-900 outline-none focus:border-brand-electric"
         >
-          {configuredRates.map((r) => (
+          {rates.map((r) => (
             <option key={r.id} value={r.id}>
               {r.service}
+              {!isConfigured(r) ? " (no rate set — custom price only)" : ""}
             </option>
           ))}
         </select>
       </div>
 
-      {hasTiers && rate && (
+      {!useCustomPrice && hasTiers && rate && (
         <div className="flex flex-col gap-1.5">
           <label className="text-sm font-semibold text-ink-900">Option</label>
           <div className="flex flex-col gap-2">
@@ -107,7 +123,7 @@ export default function EstimatorView({ rates }: { rates: PricingRateDTO[] }) {
         </div>
       )}
 
-      {rate && needsQuantity && (
+      {!useCustomPrice && rate && needsQuantity && (
         <div className="flex flex-col gap-1.5">
           <label className="text-sm font-semibold text-ink-900">
             Quantity <span className="font-normal text-ink-900/40">({rate.unitLabel})</span>
@@ -124,12 +140,47 @@ export default function EstimatorView({ rates }: { rates: PricingRateDTO[] }) {
         </div>
       )}
 
-      {result && rate && activeFormula && (
+      <div className="rounded-lg border border-ink-900/10 p-4">
+        <label className="flex items-center gap-2.5 text-sm font-semibold text-ink-900">
+          <input
+            type="checkbox"
+            checked={useCustomPrice}
+            onChange={(e) => setUseCustomPrice(e.target.checked)}
+            className="h-4 w-4 rounded border-ink-900/25 text-brand-electric focus:ring-brand-electric"
+          />
+          Use a custom price instead
+        </label>
+        <p className="ml-6 mt-0.5 text-xs text-ink-900/45">
+          Overrides the calculated quote above completely — useful for a one-off job that doesn&apos;t fit the
+          usual rate.
+        </p>
+        {useCustomPrice && (
+          <div className="relative ml-6 mt-2.5 max-w-[12rem]">
+            <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-ink-900/40">$</span>
+            <input
+              type="number"
+              min={0}
+              step="0.01"
+              autoFocus
+              value={customPrice}
+              onChange={(e) => setCustomPrice(e.target.value)}
+              placeholder="0.00"
+              className="w-full rounded-lg border border-ink-900/15 py-2 pl-6 pr-3 text-sm text-ink-900 outline-none focus:border-brand-electric"
+            />
+          </div>
+        )}
+      </div>
+
+      {result && rate && (
         <div className="rounded-xl border border-brand-electric/25 bg-brand-electric/5 p-5">
-          <p className="text-xs font-bold uppercase tracking-wide text-brand-electric">Suggested Quote</p>
+          <p className="text-xs font-bold uppercase tracking-wide text-brand-electric">
+            {useCustomPrice ? "Custom Quote" : "Suggested Quote"}
+          </p>
           <p className="mt-1 text-3xl font-extrabold tabular-nums text-ink-900">{formatMoney(result.estimate)}</p>
           <div className="mt-3 flex flex-col gap-1 text-xs text-ink-900/60">
-            {needsQuantity ? (
+            {useCustomPrice ? (
+              <span>Entered manually — the automatic rate calculation is not used.</span>
+            ) : activeFormula && needsQuantity ? (
               <span>
                 {quantityNum} {rate.unitLabel}
                 {quantityNum === 1 ? "" : "s"} × {formatMoney(activeFormula.ratePerUnit)}
@@ -139,7 +190,7 @@ export default function EstimatorView({ rates }: { rates: PricingRateDTO[] }) {
             ) : (
               <span>{selectedTier?.label ?? "Flat rate"}</span>
             )}
-            {result.hitMinimum && (
+            {!useCustomPrice && result.hitMinimum && activeFormula && (
               <span className="font-semibold text-amber-700">
                 {needsQuantity ? `Raised to your ${formatMoney(activeFormula.minimumPrice)} minimum job price.` : null}
               </span>
