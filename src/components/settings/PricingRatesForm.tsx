@@ -1,7 +1,13 @@
 "use client";
 
 import { useState } from "react";
-import type { PricingRateDTO } from "@/lib/pricing";
+import type { PricingRateDTO, PricingTierDTO } from "@/lib/pricing";
+
+let tempIdCounter = 0;
+function tempId() {
+  tempIdCounter += 1;
+  return `new-${tempIdCounter}`;
+}
 
 export default function PricingRatesForm({
   rates: initialRates,
@@ -20,6 +26,41 @@ export default function PricingRatesForm({
     setSaved(false);
   }
 
+  function addTier(rateId: string) {
+    setRates((prev) =>
+      prev.map((r) =>
+        r.id === rateId
+          ? {
+              ...r,
+              tiers: [
+                ...r.tiers,
+                { id: tempId(), label: "", ratePerUnit: 0, flatFee: 0, minimumPrice: 0, sortOrder: r.tiers.length },
+              ],
+            }
+          : r
+      )
+    );
+    setSaved(false);
+  }
+
+  function updateTier(rateId: string, tierId: string, field: keyof PricingTierDTO, value: number | string) {
+    setRates((prev) =>
+      prev.map((r) =>
+        r.id === rateId
+          ? { ...r, tiers: r.tiers.map((t) => (t.id === tierId ? { ...t, [field]: value } : t)) }
+          : r
+      )
+    );
+    setSaved(false);
+  }
+
+  function removeTier(rateId: string, tierId: string) {
+    setRates((prev) =>
+      prev.map((r) => (r.id === rateId ? { ...r, tiers: r.tiers.filter((t) => t.id !== tierId) } : r))
+    );
+    setSaved(false);
+  }
+
   async function save() {
     setSaving(true);
     setError(null);
@@ -34,6 +75,14 @@ export default function PricingRatesForm({
             flatFee: r.flatFee,
             minimumPrice: r.minimumPrice,
             unitLabel: r.unitLabel,
+            tiers: r.tiers
+              .filter((t) => t.label.trim() !== "")
+              .map((t) => ({
+                label: t.label,
+                ratePerUnit: t.ratePerUnit,
+                flatFee: t.flatFee,
+                minimumPrice: t.minimumPrice,
+              })),
           })),
         }),
       });
@@ -41,6 +90,8 @@ export default function PricingRatesForm({
         const data = await res.json().catch(() => ({}));
         throw new Error(data.error ?? "Could not save.");
       }
+      const data = await res.json();
+      if (data.rates) setRates(data.rates);
       setSaved(true);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not save.");
@@ -55,13 +106,16 @@ export default function PricingRatesForm({
 
   const inputClasses =
     "w-full rounded-lg border border-ink-900/15 px-2.5 py-1.5 text-sm text-ink-900 disabled:bg-ink-900/5";
+  const tierInputClasses =
+    "w-full rounded-lg border border-ink-900/15 px-2 py-1 text-xs text-ink-900 disabled:bg-ink-900/5";
 
   return (
     <div>
       <p className="mb-4 text-xs text-ink-900/50">
         Set your real rate per unit for each service. The Estimator computes: quantity × rate + flat fee, with a
         floor at your minimum job price. Leave a rate at $0 to hide that service from estimate suggestions until
-        you set it.
+        you set it. If a service is priced differently by house size, material, etc., add tiers below instead —
+        the Estimator will show them as options to pick from.
       </p>
       <div className="flex flex-col gap-4">
         {rates.map((rate) => (
@@ -78,59 +132,136 @@ export default function PricingRatesForm({
                 />
               </div>
             </div>
-            <div className="grid grid-cols-3 gap-3">
-              <div className="flex flex-col gap-1">
-                <label className="text-[11px] font-semibold uppercase tracking-wide text-ink-900/40">
-                  Rate / Unit
-                </label>
-                <div className="relative">
-                  <span className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-xs text-ink-900/40">$</span>
-                  <input
-                    type="number"
-                    min={0}
-                    step="0.01"
-                    disabled={readOnly}
-                    value={rate.ratePerUnit}
-                    onChange={(e) => update(rate.id, "ratePerUnit", Number(e.target.value))}
-                    className={`${inputClasses} pl-5`}
-                  />
+
+            {rate.tiers.length === 0 && (
+              <div className="grid grid-cols-3 gap-3">
+                <div className="flex flex-col gap-1">
+                  <label className="text-[11px] font-semibold uppercase tracking-wide text-ink-900/40">
+                    Rate / Unit
+                  </label>
+                  <div className="relative">
+                    <span className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-xs text-ink-900/40">$</span>
+                    <input
+                      type="number"
+                      min={0}
+                      step="0.01"
+                      disabled={readOnly}
+                      value={rate.ratePerUnit}
+                      onChange={(e) => update(rate.id, "ratePerUnit", Number(e.target.value))}
+                      className={`${inputClasses} pl-5`}
+                    />
+                  </div>
+                </div>
+                <div className="flex flex-col gap-1">
+                  <label className="text-[11px] font-semibold uppercase tracking-wide text-ink-900/40">
+                    Flat Fee <span className="font-normal normal-case">(optional)</span>
+                  </label>
+                  <div className="relative">
+                    <span className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-xs text-ink-900/40">$</span>
+                    <input
+                      type="number"
+                      min={0}
+                      step="0.01"
+                      disabled={readOnly}
+                      value={rate.flatFee}
+                      onChange={(e) => update(rate.id, "flatFee", Number(e.target.value))}
+                      className={`${inputClasses} pl-5`}
+                    />
+                  </div>
+                </div>
+                <div className="flex flex-col gap-1">
+                  <label className="text-[11px] font-semibold uppercase tracking-wide text-ink-900/40">
+                    Minimum Job
+                  </label>
+                  <div className="relative">
+                    <span className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-xs text-ink-900/40">$</span>
+                    <input
+                      type="number"
+                      min={0}
+                      step="0.01"
+                      disabled={readOnly}
+                      value={rate.minimumPrice}
+                      onChange={(e) => update(rate.id, "minimumPrice", Number(e.target.value))}
+                      className={`${inputClasses} pl-5`}
+                    />
+                  </div>
                 </div>
               </div>
-              <div className="flex flex-col gap-1">
-                <label className="text-[11px] font-semibold uppercase tracking-wide text-ink-900/40">
-                  Flat Fee <span className="font-normal normal-case">(optional)</span>
-                </label>
-                <div className="relative">
-                  <span className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-xs text-ink-900/40">$</span>
-                  <input
-                    type="number"
-                    min={0}
-                    step="0.01"
-                    disabled={readOnly}
-                    value={rate.flatFee}
-                    onChange={(e) => update(rate.id, "flatFee", Number(e.target.value))}
-                    className={`${inputClasses} pl-5`}
-                  />
-                </div>
+            )}
+
+            {rate.tiers.length > 0 && (
+              <div className="flex flex-col gap-2">
+                {rate.tiers.map((tier) => (
+                  <div key={tier.id} className="grid grid-cols-[1.4fr_1fr_1fr_1fr_auto] items-end gap-2 rounded-lg bg-ink-950/[0.02] p-2.5">
+                    <div className="flex flex-col gap-1">
+                      <label className="text-[10px] font-semibold uppercase tracking-wide text-ink-900/40">Label</label>
+                      <input
+                        placeholder="e.g. Bungalow"
+                        disabled={readOnly}
+                        value={tier.label}
+                        onChange={(e) => updateTier(rate.id, tier.id, "label", e.target.value)}
+                        className={tierInputClasses}
+                      />
+                    </div>
+                    <div className="flex flex-col gap-1">
+                      <label className="text-[10px] font-semibold uppercase tracking-wide text-ink-900/40">Rate/Unit</label>
+                      <input
+                        type="number"
+                        min={0}
+                        step="0.01"
+                        disabled={readOnly}
+                        value={tier.ratePerUnit}
+                        onChange={(e) => updateTier(rate.id, tier.id, "ratePerUnit", Number(e.target.value))}
+                        className={tierInputClasses}
+                      />
+                    </div>
+                    <div className="flex flex-col gap-1">
+                      <label className="text-[10px] font-semibold uppercase tracking-wide text-ink-900/40">Flat Fee</label>
+                      <input
+                        type="number"
+                        min={0}
+                        step="0.01"
+                        disabled={readOnly}
+                        value={tier.flatFee}
+                        onChange={(e) => updateTier(rate.id, tier.id, "flatFee", Number(e.target.value))}
+                        className={tierInputClasses}
+                      />
+                    </div>
+                    <div className="flex flex-col gap-1">
+                      <label className="text-[10px] font-semibold uppercase tracking-wide text-ink-900/40">Min Price</label>
+                      <input
+                        type="number"
+                        min={0}
+                        step="0.01"
+                        disabled={readOnly}
+                        value={tier.minimumPrice}
+                        onChange={(e) => updateTier(rate.id, tier.id, "minimumPrice", Number(e.target.value))}
+                        className={tierInputClasses}
+                      />
+                    </div>
+                    {!readOnly && (
+                      <button
+                        type="button"
+                        onClick={() => removeTier(rate.id, tier.id)}
+                        className="rounded-lg px-2 py-1.5 text-xs font-bold text-red-600 hover:bg-red-50"
+                      >
+                        Remove
+                      </button>
+                    )}
+                  </div>
+                ))}
               </div>
-              <div className="flex flex-col gap-1">
-                <label className="text-[11px] font-semibold uppercase tracking-wide text-ink-900/40">
-                  Minimum Job
-                </label>
-                <div className="relative">
-                  <span className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-xs text-ink-900/40">$</span>
-                  <input
-                    type="number"
-                    min={0}
-                    step="0.01"
-                    disabled={readOnly}
-                    value={rate.minimumPrice}
-                    onChange={(e) => update(rate.id, "minimumPrice", Number(e.target.value))}
-                    className={`${inputClasses} pl-5`}
-                  />
-                </div>
-              </div>
-            </div>
+            )}
+
+            {!readOnly && (
+              <button
+                type="button"
+                onClick={() => addTier(rate.id)}
+                className="mt-2 text-xs font-bold text-brand-electric hover:underline"
+              >
+                + Add a tier (house size, material, etc.)
+              </button>
+            )}
           </div>
         ))}
       </div>

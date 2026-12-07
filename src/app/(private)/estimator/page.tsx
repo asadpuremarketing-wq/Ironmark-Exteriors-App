@@ -4,7 +4,10 @@ import { serializePricingRate } from "@/lib/pricing";
 import EstimatorView from "@/components/estimator/EstimatorView";
 
 export default async function EstimatorPage() {
-  const ratesRaw = await prisma.pricingRate.findMany({ orderBy: { service: "asc" } });
+  const ratesRaw = await prisma.pricingRate.findMany({
+    orderBy: { service: "asc" },
+    include: { tiers: { orderBy: { sortOrder: "asc" } } },
+  });
   const rates = ratesRaw.map(serializePricingRate);
 
   return (

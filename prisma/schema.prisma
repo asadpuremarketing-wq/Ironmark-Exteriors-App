@@ -341,5 +341,26 @@ model PricingRate {
   notes        String?
   updatedAt    DateTime @updatedAt @map("updated_at")
 
+  // When a service has tiers (e.g. "Bungalow" vs "2-Storey" pricing, or
+  // "Aluminum" vs "Stainless Steel" material pricing), the Estimator shows
+  // a tier picker instead of using the flat fields above directly — each
+  // tier has its own copy of the same quantity*rate+flatFee/minimum
+  // formula. A service with no tiers behaves exactly as before.
+  tiers PricingTier[]
+
   @@map("pricing_rates")
+}
+
+model PricingTier {
+  id            String      @id @default(cuid())
+  pricingRateId String      @map("pricing_rate_id")
+  pricingRate   PricingRate @relation(fields: [pricingRateId], references: [id], onDelete: Cascade)
+  label         String
+  ratePerUnit   Decimal     @default(0) @map("rate_per_unit") @db.Decimal(10, 2)
+  flatFee       Decimal     @default(0) @map("flat_fee") @db.Decimal(10, 2)
+  minimumPrice  Decimal     @default(0) @map("minimum_price") @db.Decimal(10, 2)
+  sortOrder     Int         @default(0) @map("sort_order")
+
+  @@index([pricingRateId])
+  @@map("pricing_tiers")
 }

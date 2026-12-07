@@ -2,12 +2,25 @@ import { NextResponse } from "next/server";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 
+type TierInput = { label: string; ratePerUnit?: number; flatFee?: number; minimumPrice?: number };
+type RateInput = {
+  service: string;
+  unitLabel: string;
+  ratePerUnit?: number;
+  flatFee?: number;
+  minimumPrice?: number;
+  notes?: string;
+  tiers?: TierInput[];
+};
+
 /**
- * TEMPORARY, ONE-TIME USE: creates the pricing_rates table in production
- * (this project has no migrations folder — schema changes are applied via
- * `prisma db push`, which can't be run against a Vercel "sensitive" env var
- * from outside the deployed app) and seeds its default rows. Idempotent —
- * safe to hit more than once. Delete this route once confirmed working.
+ * TEMPORARY, ONE-TIME USE: creates the pricing_rates/pricing_tiers tables
+ * in production (this project has no migrations folder — schema changes
+ * are applied via `prisma db push`, which can't be run against a Vercel
+ * "sensitive" env var from outside the deployed app) and applies the
+ * owner's real rates, including tiered pricing for services that aren't a
+ * single rate per unit. Idempotent — safe to hit more than once. Delete
+ * this route once confirmed working.
  */
 export async function GET() {
   const session = await auth();
@@ -35,23 +48,44 @@ export async function GET() {
     await prisma.$executeRawUnsafe(`
       CREATE UNIQUE INDEX IF NOT EXISTS "pricing_rates_service_key" ON "pricing_rates"("service");
     `);
+    await prisma.$executeRawUnsafe(`
+      CREATE TABLE IF NOT EXISTS "pricing_tiers" (
+        "id" TEXT NOT NULL,
+        "pricing_rate_id" TEXT NOT NULL,
+        "label" TEXT NOT NULL,
+        "rate_per_unit" DECIMAL(10,2) NOT NULL DEFAULT 0,
+        "flat_fee" DECIMAL(10,2) NOT NULL DEFAULT 0,
+        "minimum_price" DECIMAL(10,2) NOT NULL DEFAULT 0,
+        "sort_order" INTEGER NOT NULL DEFAULT 0,
+        CONSTRAINT "pricing_tiers_pkey" PRIMARY KEY ("id")
+      );
+    `);
+    await prisma.$executeRawUnsafe(`
+      CREATE INDEX IF NOT EXISTS "pricing_tiers_pricing_rate_id_idx" ON "pricing_tiers"("pricing_rate_id");
+    `);
+    await prisma.$executeRawUnsafe(`
+      ALTER TABLE "pricing_tiers"
+      DROP CONSTRAINT IF EXISTS "pricing_tiers_pricing_rate_id_fkey";
+    `);
+    await prisma.$executeRawUnsafe(`
+      ALTER TABLE "pricing_tiers"
+      ADD CONSTRAINT "pricing_tiers_pricing_rate_id_fkey"
+      FOREIGN KEY ("pricing_rate_id") REFERENCES "pricing_rates"("id")
+      ON DELETE CASCADE ON UPDATE CASCADE;
+    `);
 
-    const defaultRates: {
-      service: string;
-      unitLabel: string;
-      ratePerUnit?: number;
-      flatFee?: number;
-      minimumPrice?: number;
-      notes?: string;
-    }[] = [
+    const defaultRates: RateInput[] = [
       { service: "Roofing", unitLabel: "square (100 sq ft)", notes: "Custom quote — priced per job." },
       { service: "Siding", unitLabel: "square (100 sq ft)" },
       {
         service: "Gutter Cleaning",
         unitLabel: "linear foot",
-        minimumPrice: 150,
-        notes:
-          "Tiered flat pricing: $150 bungalow/small house, $250 two-storey under 2,500 sq ft, $350 larger homes. The $150 floor is used by default — adjust manually by house size.",
+        notes: "Flat price by house size — see tiers below.",
+        tiers: [
+          { label: "Bungalow / Small House", minimumPrice: 150 },
+          { label: "2-Storey (under 3,000 sq ft)", minimumPrice: 250 },
+          { label: "2-Storey (3,000+ sq ft)", minimumPrice: 350 },
+        ],
       },
       {
         service: "Gutter Installation",
@@ -63,14 +97,21 @@ export async function GET() {
       {
         service: "Gutter Guards",
         unitLabel: "linear foot",
-        ratePerUnit: 7,
-        notes: "Material tiers: Aluminum $7/lf, Stainless Steel $9/lf, Leaf Filter/Micro Mesh $12/lf. Aluminum (cheapest) used as default — change per job material.",
+        notes: "Price by material — see tiers below.",
+        tiers: [
+          { label: "Aluminum", ratePerUnit: 7 },
+          { label: "Stainless Steel", ratePerUnit: 9 },
+          { label: "Leaf Filter / Micro Mesh", ratePerUnit: 12 },
+        ],
       },
       {
         service: "Downspout Installation",
         unitLabel: "downspout",
-        minimumPrice: 250,
-        notes: "Minimum $250 for 1-storey, $450 for 2-storey. The $250 floor is used by default — adjust manually by house size.",
+        notes: "Flat price by house size — see tiers below.",
+        tiers: [
+          { label: "1-Storey", minimumPrice: 250 },
+          { label: "2-Storey", minimumPrice: 450 },
+        ],
       },
       { service: "Downspout Repair", unitLabel: "downspout", minimumPrice: 200, notes: "Minimum charge $200." },
       { service: "Soffit & Fascia Repair", unitLabel: "linear foot", notes: "Custom quote — priced per job." },
@@ -80,18 +121,31 @@ export async function GET() {
     ];
 
     for (const rate of defaultRates) {
-      const { service, unitLabel, ...overrides } = rate;
-      await prisma.pricingRate.upsert({
+      const { service, unitLabel, tiers, ...overrides } = rate;
+      const row = await prisma.pricingRate.upsert({
         where: { service },
-        // Always re-apply the known values on this one-time run — safe
-        // because this route is deleted right after use.
         update: { unitLabel, ...overrides },
         create: { service, unitLabel, ...overrides },
       });
+
+      if (tiers) {
+        await prisma.pricingTier.deleteMany({ where: { pricingRateId: row.id } });
+        await prisma.pricingTier.createMany({
+          data: tiers.map((t, i) => ({
+            pricingRateId: row.id,
+            label: t.label,
+            ratePerUnit: t.ratePerUnit ?? 0,
+            flatFee: t.flatFee ?? 0,
+            minimumPrice: t.minimumPrice ?? 0,
+            sortOrder: i,
+          })),
+        });
+      }
     }
 
-    const count = await prisma.pricingRate.count();
-    return NextResponse.json({ ok: true, message: `pricing_rates table ready, ${count} rows present.` });
+    const rateCount = await prisma.pricingRate.count();
+    const tierCount = await prisma.pricingTier.count();
+    return NextResponse.json({ ok: true, message: `${rateCount} pricing rates, ${tierCount} tiers ready.` });
   } catch (err) {
     console.error("[Admin Setup] Failed to set up pricing_rates:", err);
     return NextResponse.json(

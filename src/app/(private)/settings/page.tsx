@@ -15,7 +15,10 @@ export default async function SettingsPage() {
   const businessSettingsRaw = await getBusinessSettings();
   const businessSettings = serializeBusinessSettings(businessSettingsRaw);
   const serviceIntervals = await prisma.serviceReminderInterval.findMany({ orderBy: { service: "asc" } });
-  const pricingRatesRaw = await prisma.pricingRate.findMany({ orderBy: { service: "asc" } });
+  const pricingRatesRaw = await prisma.pricingRate.findMany({
+    orderBy: { service: "asc" },
+    include: { tiers: { orderBy: { sortOrder: "asc" } } },
+  });
   const pricingRates = pricingRatesRaw.map(serializePricingRate);
 
   return (

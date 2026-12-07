@@ -9,7 +9,10 @@ export async function GET() {
     return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
   }
 
-  const rates = await prisma.pricingRate.findMany({ orderBy: { service: "asc" } });
+  const rates = await prisma.pricingRate.findMany({
+    orderBy: { service: "asc" },
+    include: { tiers: { orderBy: { sortOrder: "asc" } } },
+  });
   return NextResponse.json({ rates: rates.map(serializePricingRate) });
 }
 
@@ -34,9 +37,9 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "Invalid input." }, { status: 400 });
   }
 
-  await prisma.$transaction(
-    parsed.data.rates.map((r) =>
-      prisma.pricingRate.update({
+  await prisma.$transaction(async (tx) => {
+    for (const r of parsed.data.rates) {
+      await tx.pricingRate.update({
         where: { id: r.id },
         data: {
           ratePerUnit: r.ratePerUnit,
@@ -44,10 +47,32 @@ export async function PATCH(request: Request) {
           minimumPrice: r.minimumPrice,
           ...(r.unitLabel ? { unitLabel: r.unitLabel } : {}),
         },
-      })
-    )
-  );
+      });
 
-  const rates = await prisma.pricingRate.findMany({ orderBy: { service: "asc" } });
+      // Tiers are fully replaced rather than diffed — simplest way to
+      // handle add/remove/reorder in one request without tracking which
+      // tier IDs still exist client-side vs server-side.
+      if (r.tiers) {
+        await tx.pricingTier.deleteMany({ where: { pricingRateId: r.id } });
+        if (r.tiers.length > 0) {
+          await tx.pricingTier.createMany({
+            data: r.tiers.map((t, i) => ({
+              pricingRateId: r.id,
+              label: t.label,
+              ratePerUnit: t.ratePerUnit,
+              flatFee: t.flatFee,
+              minimumPrice: t.minimumPrice,
+              sortOrder: i,
+            })),
+          });
+        }
+      }
+    }
+  });
+
+  const rates = await prisma.pricingRate.findMany({
+    orderBy: { service: "asc" },
+    include: { tiers: { orderBy: { sortOrder: "asc" } } },
+  });
   return NextResponse.json({ rates: rates.map(serializePricingRate) });
 }
