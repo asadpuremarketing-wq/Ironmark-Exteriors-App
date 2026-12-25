@@ -3,7 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { customerFullName } from "@/lib/customers";
 import LeadForm from "@/components/leads/LeadForm";
 import RequireActiveBusiness from "@/components/RequireActiveBusiness";
-import { getActiveBusiness } from "@/lib/businesses";
+import { getActiveBusiness, listBusinesses, SERVICES_BY_BUSINESS } from "@/lib/businesses";
 
 type SearchParams = Promise<{ customerId?: string }>;
 
@@ -14,6 +14,15 @@ export default async function NewLeadPage({ searchParams }: { searchParams: Sear
     ? await prisma.customer.findUnique({ where: { id: customerId } })
     : null;
   const activeBusiness = preselected ? null : await getActiveBusiness();
+
+  let formServices: string[] | undefined;
+  if (preselected) {
+    const businesses = await listBusinesses();
+    const preselectedBusiness = businesses.find((b) => b.id === preselected.businessId);
+    formServices = preselectedBusiness ? SERVICES_BY_BUSINESS[preselectedBusiness.slug] : undefined;
+  } else if (activeBusiness) {
+    formServices = SERVICES_BY_BUSINESS[activeBusiness.slug];
+  }
 
   return (
     <div className="mx-auto max-w-3xl">
@@ -39,6 +48,7 @@ export default async function NewLeadPage({ searchParams }: { searchParams: Sear
         <div className="mt-6 rounded-2xl border border-ink-900/10 bg-white p-6 shadow-sm">
           <LeadForm
             mode="create"
+            services={formServices}
             initialValues={
               preselected
                 ? {

@@ -3,6 +3,7 @@ import Link from "next/link";
 import { prisma } from "@/lib/prisma";
 import { customerLabel } from "@/lib/customers";
 import JobForm from "@/components/jobs/JobForm";
+import { listBusinesses, SERVICES_BY_BUSINESS } from "@/lib/businesses";
 
 type Params = Promise<{ id: string }>;
 
@@ -10,6 +11,10 @@ export default async function EditJobPage({ params }: { params: Params }) {
   const { id } = await params;
   const job = await prisma.job.findUnique({ where: { id }, include: { customer: true } });
   if (!job) notFound();
+
+  const businesses = await listBusinesses();
+  const jobBusiness = businesses.find((b) => b.id === job.customer.businessId);
+  const jobServices = jobBusiness ? SERVICES_BY_BUSINESS[jobBusiness.slug] : undefined;
 
   return (
     <div className="mx-auto max-w-3xl">
@@ -26,6 +31,7 @@ export default async function EditJobPage({ params }: { params: Params }) {
         <JobForm
           mode="edit"
           lockCustomer
+          services={jobServices}
           initialValues={{
             id: job.id,
             customerId: job.customerId,

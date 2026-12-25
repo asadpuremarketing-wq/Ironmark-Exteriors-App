@@ -4,7 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { customerFullName, customerLabel } from "@/lib/customers";
 import JobForm from "@/components/jobs/JobForm";
 import RequireActiveBusiness from "@/components/RequireActiveBusiness";
-import { getActiveBusiness } from "@/lib/businesses";
+import { getActiveBusiness, listBusinesses, SERVICES_BY_BUSINESS } from "@/lib/businesses";
 
 type SearchParams = Promise<{ customerId?: string; leadId?: string; date?: string; service?: string; quotedPrice?: string }>;
 
@@ -18,6 +18,9 @@ export default async function NewJobPage({ searchParams }: { searchParams: Searc
     if (!lead) notFound();
 
     const existingJob = await prisma.job.findUnique({ where: { leadId: lead.id } });
+    const businesses = await listBusinesses();
+    const leadBusiness = businesses.find((b) => b.id === lead.customer.businessId);
+    const leadServices = leadBusiness ? SERVICES_BY_BUSINESS[leadBusiness.slug] : undefined;
 
     return (
       <div className="mx-auto max-w-3xl">
@@ -46,6 +49,7 @@ export default async function NewJobPage({ searchParams }: { searchParams: Searc
             <JobForm
               mode="create"
               lockCustomer
+              services={leadServices}
               initialValues={{
                 customerId: lead.customer.id,
                 customerLabel: customerLabel(lead.customer),
@@ -71,6 +75,15 @@ export default async function NewJobPage({ searchParams }: { searchParams: Searc
     : null;
   const activeBusiness = preselected ? null : await getActiveBusiness();
 
+  let formServices: string[] | undefined;
+  if (preselected) {
+    const businesses = await listBusinesses();
+    const preselectedBusiness = businesses.find((b) => b.id === preselected.businessId);
+    formServices = preselectedBusiness ? SERVICES_BY_BUSINESS[preselectedBusiness.slug] : undefined;
+  } else if (activeBusiness) {
+    formServices = SERVICES_BY_BUSINESS[activeBusiness.slug];
+  }
+
   return (
     <div className="mx-auto max-w-3xl">
       {preselected ? (
@@ -95,6 +108,7 @@ export default async function NewJobPage({ searchParams }: { searchParams: Searc
       <div className="mt-6 rounded-2xl border border-ink-900/10 bg-white p-6 shadow-sm">
         <JobForm
           mode="create"
+          services={formServices}
           initialValues={
             preselected
               ? {

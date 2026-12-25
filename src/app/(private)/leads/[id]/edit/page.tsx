@@ -3,6 +3,7 @@ import Link from "next/link";
 import { prisma } from "@/lib/prisma";
 import { customerLabel } from "@/lib/customers";
 import LeadForm from "@/components/leads/LeadForm";
+import { listBusinesses, SERVICES_BY_BUSINESS } from "@/lib/businesses";
 
 type Params = Promise<{ id: string }>;
 
@@ -10,6 +11,10 @@ export default async function EditLeadPage({ params }: { params: Params }) {
   const { id } = await params;
   const lead = await prisma.lead.findUnique({ where: { id }, include: { customer: true } });
   if (!lead) notFound();
+
+  const businesses = await listBusinesses();
+  const leadBusiness = businesses.find((b) => b.id === lead.customer.businessId);
+  const leadServices = leadBusiness ? SERVICES_BY_BUSINESS[leadBusiness.slug] : undefined;
 
   return (
     <div className="mx-auto max-w-3xl">
@@ -21,6 +26,7 @@ export default async function EditLeadPage({ params }: { params: Params }) {
       <div className="mt-6 rounded-2xl border border-ink-900/10 bg-white p-6 shadow-sm">
         <LeadForm
           mode="edit"
+          services={leadServices}
           initialValues={{
             id: lead.id,
             customerId: lead.customerId,

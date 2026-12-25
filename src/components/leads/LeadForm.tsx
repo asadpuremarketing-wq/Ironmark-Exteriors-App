@@ -22,6 +22,7 @@ type LeadFormValues = {
 type Props = {
   mode: "create" | "edit";
   initialValues?: Partial<LeadFormValues>;
+  services?: string[];
 };
 
 function today() {
@@ -43,9 +44,14 @@ const emptyValues: LeadFormValues = {
 const inputClasses =
   "rounded-lg border border-ink-900/15 px-3.5 py-2.5 text-sm outline-none transition focus:border-brand-electric focus:ring-4 focus:ring-brand-electric/10";
 
-export default function LeadForm({ mode, initialValues }: Props) {
+export default function LeadForm({ mode, initialValues, services }: Props) {
   const router = useRouter();
-  const [values, setValues] = useState<LeadFormValues>({ ...emptyValues, ...initialValues });
+  const serviceOptions = services && services.length > 0 ? services : SERVICES;
+  const [values, setValues] = useState<LeadFormValues>({
+    ...emptyValues,
+    serviceRequested: serviceOptions[0],
+    ...initialValues,
+  });
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
 
@@ -127,7 +133,7 @@ export default function LeadForm({ mode, initialValues }: Props) {
             onChange={(e) => update("serviceRequested", e.target.value)}
             className={inputClasses}
           >
-            {SERVICES.map((s) => (
+            {serviceOptions.map((s) => (
               <option key={s} value={s}>
                 {s}
               </option>

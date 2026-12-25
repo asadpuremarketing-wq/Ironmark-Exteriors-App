@@ -31,10 +31,12 @@ export const SERVICES_BY_BUSINESS: Record<BusinessSlug, string[]> = {
   "carpet-cleaning": [
     "Carpet Cleaning",
     "Upholstery Cleaning",
+    "Sofa, Couch & Sectional Cleaning",
+    "Carpeted Stair Cleaning",
     "Area Rug Cleaning",
-    "Stain & Odor Treatment",
-    "Carpet Repair & Restretching",
-    "Tile & Grout Cleaning",
+    "Mattress Cleaning",
+    "Pet Stain & Odour Removal",
+    "Commercial Carpet Cleaning",
     "Other",
   ],
 };

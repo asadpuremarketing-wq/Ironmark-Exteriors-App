@@ -35,6 +35,7 @@ type Props = {
   mode: "create" | "edit";
   initialValues?: Partial<JobFormValues>;
   lockCustomer?: boolean;
+  services?: string[];
 };
 
 const emptyValues: JobFormValues = {
@@ -79,9 +80,14 @@ function FormSection({
   );
 }
 
-export default function JobForm({ mode, initialValues, lockCustomer }: Props) {
+export default function JobForm({ mode, initialValues, lockCustomer, services }: Props) {
   const router = useRouter();
-  const [values, setValues] = useState<JobFormValues>({ ...emptyValues, ...initialValues });
+  const serviceOptions = services && services.length > 0 ? services : SERVICES;
+  const [values, setValues] = useState<JobFormValues>({
+    ...emptyValues,
+    service: serviceOptions[0],
+    ...initialValues,
+  });
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const [duplicateJobId, setDuplicateJobId] = useState<string | null>(null);
@@ -225,7 +231,7 @@ export default function JobForm({ mode, initialValues, lockCustomer }: Props) {
               onChange={(e) => update("service", e.target.value)}
               className={inputClasses}
             >
-              {SERVICES.map((s) => (
+              {serviceOptions.map((s) => (
                 <option key={s} value={s}>
                   {s}
                 </option>
