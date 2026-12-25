@@ -6,8 +6,7 @@ import {
   getBusinessSettings,
   serializeBusinessSettings,
 } from "@/lib/settings";
-
-const SINGLETON_ID = "singleton";
+import { getActiveBusiness } from "@/lib/businesses";
 
 export async function GET() {
   const session = await auth();
@@ -15,7 +14,12 @@ export async function GET() {
     return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
   }
 
-  const settings = await getBusinessSettings();
+  const activeBusiness = await getActiveBusiness();
+  if (!activeBusiness) {
+    return NextResponse.json({ error: "Pick a specific business tab to view its settings." }, { status: 400 });
+  }
+
+  const settings = await getBusinessSettings(activeBusiness.id);
   return NextResponse.json({ settings: serializeBusinessSettings(settings) });
 }
 
@@ -29,6 +33,14 @@ export async function PATCH(request: Request) {
     return NextResponse.json(
       { error: "You do not have permission to edit business settings." },
       { status: 403 }
+    );
+  }
+
+  const activeBusiness = await getActiveBusiness();
+  if (!activeBusiness) {
+    return NextResponse.json(
+      { error: "Pick a specific business tab (not \"All Businesses\") before editing its settings." },
+      { status: 400 }
     );
   }
 
@@ -47,13 +59,13 @@ export async function PATCH(request: Request) {
     );
   }
 
-  // Ensure the singleton row exists before updating it.
-  await getBusinessSettings();
+  // Ensure the row exists before updating it.
+  await getBusinessSettings(activeBusiness.id);
 
   const data = parsed.data;
 
   const settings = await prisma.businessSettings.update({
-    where: { id: SINGLETON_ID },
+    where: { businessId: activeBusiness.id },
     data: {
       businessName: data.businessName,
       logoUrl: data.logoUrl ?? null,

@@ -3,6 +3,8 @@ import { notFound } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { customerFullName, customerLabel } from "@/lib/customers";
 import JobForm from "@/components/jobs/JobForm";
+import RequireActiveBusiness from "@/components/RequireActiveBusiness";
+import { getActiveBusiness } from "@/lib/businesses";
 
 type SearchParams = Promise<{ customerId?: string; leadId?: string; date?: string; service?: string; quotedPrice?: string }>;
 
@@ -67,6 +69,7 @@ export default async function NewJobPage({ searchParams }: { searchParams: Searc
   const preselected = customerId
     ? await prisma.customer.findUnique({ where: { id: customerId } })
     : null;
+  const activeBusiness = preselected ? null : await getActiveBusiness();
 
   return (
     <div className="mx-auto max-w-3xl">
@@ -87,6 +90,8 @@ export default async function NewJobPage({ searchParams }: { searchParams: Searc
         New jobs default to <span className="font-semibold">Booked</span> status.
       </p>
 
+      {!preselected && <div className="mt-6"><RequireActiveBusiness activeBusiness={activeBusiness} /></div>}
+      {(preselected || activeBusiness) && (
       <div className="mt-6 rounded-2xl border border-ink-900/10 bg-white p-6 shadow-sm">
         <JobForm
           mode="create"
@@ -111,6 +116,7 @@ export default async function NewJobPage({ searchParams }: { searchParams: Searc
           }
         />
       </div>
+      )}
     </div>
   );
 }

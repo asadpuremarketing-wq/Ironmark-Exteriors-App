@@ -2,6 +2,8 @@ import Link from "next/link";
 import { prisma } from "@/lib/prisma";
 import { customerFullName } from "@/lib/customers";
 import LeadForm from "@/components/leads/LeadForm";
+import RequireActiveBusiness from "@/components/RequireActiveBusiness";
+import { getActiveBusiness } from "@/lib/businesses";
 
 type SearchParams = Promise<{ customerId?: string }>;
 
@@ -11,6 +13,7 @@ export default async function NewLeadPage({ searchParams }: { searchParams: Sear
   const preselected = customerId
     ? await prisma.customer.findUnique({ where: { id: customerId } })
     : null;
+  const activeBusiness = preselected ? null : await getActiveBusiness();
 
   return (
     <div className="mx-auto max-w-3xl">
@@ -31,19 +34,22 @@ export default async function NewLeadPage({ searchParams }: { searchParams: Sear
         New leads default to <span className="font-semibold">New</span> status.
       </p>
 
-      <div className="mt-6 rounded-2xl border border-ink-900/10 bg-white p-6 shadow-sm">
-        <LeadForm
-          mode="create"
-          initialValues={
-            preselected
-              ? {
-                  customerId: preselected.id,
-                  customerLabel: `${customerFullName(preselected)} — ${preselected.phone}`,
-                }
-              : undefined
-          }
-        />
-      </div>
+      {!preselected && <div className="mt-6"><RequireActiveBusiness activeBusiness={activeBusiness} /></div>}
+      {(preselected || activeBusiness) && (
+        <div className="mt-6 rounded-2xl border border-ink-900/10 bg-white p-6 shadow-sm">
+          <LeadForm
+            mode="create"
+            initialValues={
+              preselected
+                ? {
+                    customerId: preselected.id,
+                    customerLabel: `${customerFullName(preselected)} — ${preselected.phone}`,
+                  }
+                : undefined
+            }
+          />
+        </div>
+      )}
     </div>
   );
 }

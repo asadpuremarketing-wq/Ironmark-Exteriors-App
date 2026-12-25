@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import { pricingRatesPatchSchema, serializePricingRate } from "@/lib/pricing";
+import { getActiveBusiness } from "@/lib/businesses";
 
 export async function GET() {
   const session = await auth();
@@ -9,7 +10,9 @@ export async function GET() {
     return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
   }
 
+  const activeBusiness = await getActiveBusiness();
   const rates = await prisma.pricingRate.findMany({
+    where: activeBusiness ? { businessId: activeBusiness.id } : undefined,
     orderBy: { service: "asc" },
     include: { tiers: { orderBy: { sortOrder: "asc" } } },
   });
@@ -70,7 +73,9 @@ export async function PATCH(request: Request) {
     }
   });
 
+  const activeBusiness = await getActiveBusiness();
   const rates = await prisma.pricingRate.findMany({
+    where: activeBusiness ? { businessId: activeBusiness.id } : undefined,
     orderBy: { service: "asc" },
     include: { tiers: { orderBy: { sortOrder: "asc" } } },
   });

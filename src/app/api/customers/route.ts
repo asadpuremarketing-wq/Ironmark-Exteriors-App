@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import { customerInputSchema, customerFullName } from "@/lib/customers";
+import { getActiveBusiness } from "@/lib/businesses";
 
 export async function GET(request: Request) {
   const session = await auth();
@@ -11,20 +12,24 @@ export async function GET(request: Request) {
 
   const { searchParams } = new URL(request.url);
   const q = searchParams.get("q")?.trim();
+  const activeBusiness = await getActiveBusiness();
 
   const customers = await prisma.customer.findMany({
-    where: q
-      ? {
-          OR: [
-            { firstName: { contains: q, mode: "insensitive" } },
-            { lastName: { contains: q, mode: "insensitive" } },
-            { phone: { contains: q, mode: "insensitive" } },
-            { email: { contains: q, mode: "insensitive" } },
-            { streetAddress: { contains: q, mode: "insensitive" } },
-            { city: { contains: q, mode: "insensitive" } },
-          ],
-        }
-      : undefined,
+    where: {
+      ...(activeBusiness ? { businessId: activeBusiness.id } : {}),
+      ...(q
+        ? {
+            OR: [
+              { firstName: { contains: q, mode: "insensitive" } },
+              { lastName: { contains: q, mode: "insensitive" } },
+              { phone: { contains: q, mode: "insensitive" } },
+              { email: { contains: q, mode: "insensitive" } },
+              { streetAddress: { contains: q, mode: "insensitive" } },
+              { city: { contains: q, mode: "insensitive" } },
+            ],
+          }
+        : {}),
+    },
     orderBy: { createdAt: "desc" },
   });
 
@@ -35,6 +40,14 @@ export async function POST(request: Request) {
   const session = await auth();
   if (!session?.user) {
     return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
+  }
+
+  const activeBusiness = await getActiveBusiness();
+  if (!activeBusiness) {
+    return NextResponse.json(
+      { error: "Pick a specific business tab (not \"All Businesses\") before adding a customer." },
+      { status: 400 }
+    );
   }
 
   let body: unknown;
@@ -64,8 +77,12 @@ export async function POST(request: Request) {
   ];
 
   if (!force && duplicateFilters.length > 0) {
+    // Duplicate check only looks within the same business — the same
+    // person can be a separate Exteriors customer and a separate Carpet
+    // Cleaning customer without tripping this (per the "fully separate
+    // customer lists per brand" design).
     const duplicates = await prisma.customer.findMany({
-      where: { OR: duplicateFilters },
+      where: { businessId: activeBusiness.id, OR: duplicateFilters },
       take: 5,
     });
 
@@ -87,6 +104,7 @@ export async function POST(request: Request) {
 
   const customer = await prisma.customer.create({
     data: {
+      businessId: activeBusiness.id,
       firstName: data.firstName,
       lastName: data.lastName,
       phone: data.phone,

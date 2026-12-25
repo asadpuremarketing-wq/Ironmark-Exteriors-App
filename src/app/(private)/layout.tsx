@@ -3,6 +3,8 @@ import { auth } from "@/auth";
 import Sidebar from "@/components/Sidebar";
 import LogoutButton from "@/components/LogoutButton";
 import PageHeader from "@/components/PageHeader";
+import BusinessSwitcher from "@/components/BusinessSwitcher";
+import { listBusinesses, getActiveBusinessSlug } from "@/lib/businesses";
 
 export default async function PrivateLayout({ children }: { children: React.ReactNode }) {
   // This is the real access-control check for every private page — the
@@ -15,6 +17,8 @@ export default async function PrivateLayout({ children }: { children: React.Reac
   const email = session?.user?.email ?? "";
   const name = session?.user?.name ?? "";
   const initial = (name || email || "?").trim().charAt(0).toUpperCase();
+
+  const [businesses, activeSlug] = await Promise.all([listBusinesses(), getActiveBusinessSlug()]);
 
   return (
     <div className="flex min-h-screen flex-col md:flex-row">
@@ -40,6 +44,9 @@ export default async function PrivateLayout({ children }: { children: React.Reac
             <LogoutButton />
           </div>
         </header>
+        <div className="sticky top-16 z-10 border-b border-ink-900/10 bg-[var(--surface-app)] px-5 py-3 md:px-8">
+          <BusinessSwitcher businesses={businesses} activeSlug={activeSlug} />
+        </div>
         <main className="min-w-0 flex-1 overflow-x-hidden bg-[var(--surface-app)] p-5 pb-[calc(4.5rem+env(safe-area-inset-bottom))] md:p-8">
           {children}
         </main>

@@ -17,17 +17,16 @@ export async function GET(_request: Request, { params }: { params: Params }) {
 
   const { id } = await params;
 
-  const [invoice, settings] = await Promise.all([
-    prisma.invoice.findUnique({
-      where: { id },
-      include: { customer: true, payments: { orderBy: { paymentDate: "desc" } } },
-    }),
-    getBusinessSettings(),
-  ]);
+  const invoice = await prisma.invoice.findUnique({
+    where: { id },
+    include: { customer: true, payments: { orderBy: { paymentDate: "desc" } } },
+  });
 
   if (!invoice) {
     return NextResponse.json({ error: "Invoice not found." }, { status: 404 });
   }
+
+  const settings = await getBusinessSettings(invoice.customer.businessId);
 
   const buffer = await renderToBuffer(InvoiceDocument({ invoice, settings }));
 

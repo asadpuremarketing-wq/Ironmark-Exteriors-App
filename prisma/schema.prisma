@@ -28,6 +28,30 @@ model User {
   @@map("users")
 }
 
+// A brand/company run through this same app (e.g. Ironmark Exteriors,
+// Ironmark Carpet Cleaning). Users are shared across every business — one
+// login manages all of them — but Customers, Expenses, Marketing Spend,
+// Pricing Rates, Service Reminder Intervals, and Business Settings are
+// each scoped to exactly one Business, so revenue/stats never mix between
+// brands. Jobs/Leads/Invoices/Payments aren't tagged directly — they
+// belong to a Customer, which is already business-scoped, so that's where
+// their business comes from.
+model Business {
+  id        String   @id @default(cuid())
+  slug      String   @unique
+  name      String
+  createdAt DateTime @default(now()) @map("created_at")
+
+  customers         Customer[]
+  expenses          Expense[]
+  marketingSpend    MarketingSpend[]
+  pricingRates      PricingRate[]
+  serviceIntervals  ServiceReminderInterval[]
+  settings          BusinessSettings?
+
+  @@map("businesses")
+}
+
 enum CustomerStatus {
   LEAD
   ACTIVE_CUSTOMER
@@ -37,6 +61,8 @@ enum CustomerStatus {
 
 model Customer {
   id             String         @id @default(cuid())
+  businessId     String         @map("business_id")
+  business       Business       @relation(fields: [businessId], references: [id], onDelete: Restrict)
   firstName      String         @map("first_name")
   lastName       String         @map("last_name")
   phone          String?
@@ -63,6 +89,7 @@ model Customer {
   @@index([phone])
   @@index([email])
   @@index([lastName, firstName])
+  @@index([businessId])
   @@map("customers")
 }
 
@@ -266,6 +293,8 @@ model Payment {
 
 model Expense {
   id              String          @id @default(cuid())
+  businessId      String          @map("business_id")
+  business        Business        @relation(fields: [businessId], references: [id], onDelete: Restrict)
   date            DateTime
   vendor          String?
   category        ExpenseCategory
@@ -282,11 +311,14 @@ model Expense {
 
   @@index([category])
   @@index([date])
+  @@index([businessId])
   @@map("expenses")
 }
 
 model MarketingSpend {
   id           String            @id @default(cuid())
+  businessId   String            @map("business_id")
+  business     Business          @relation(fields: [businessId], references: [id], onDelete: Restrict)
   date         DateTime
   platform     MarketingPlatform
   campaignName String?           @map("campaign_name")
@@ -296,11 +328,14 @@ model MarketingSpend {
 
   @@index([platform])
   @@index([date])
+  @@index([businessId])
   @@map("marketing_spend")
 }
 
 model BusinessSettings {
   id                   String   @id @default(cuid())
+  businessId           String   @unique @map("business_id")
+  business             Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
   businessName         String   @default("Ironmark Exteriors") @map("business_name")
   logoUrl              String?  @map("logo_url")
   phone                String?
@@ -320,10 +355,13 @@ model BusinessSettings {
 }
 
 model ServiceReminderInterval {
-  id      String @id @default(cuid())
-  service String @unique
-  months  Int
+  id         String   @id @default(cuid())
+  businessId String   @map("business_id")
+  business   Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  service    String
+  months     Int
 
+  @@unique([businessId, service])
   @@map("service_reminder_intervals")
 }
 
@@ -333,7 +371,9 @@ model ServiceReminderInterval {
 // estimate formula is: max(quantity * ratePerUnit + flatFee, minimumPrice).
 model PricingRate {
   id           String   @id @default(cuid())
-  service      String   @unique
+  businessId   String   @map("business_id")
+  business     Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  service      String
   unitLabel    String   @default("unit") @map("unit_label")
   ratePerUnit  Decimal  @default(0) @map("rate_per_unit") @db.Decimal(10, 2)
   flatFee      Decimal  @default(0) @map("flat_fee") @db.Decimal(10, 2)
@@ -348,6 +388,7 @@ model PricingRate {
   // formula. A service with no tiers behaves exactly as before.
   tiers PricingTier[]
 
+  @@unique([businessId, service])
   @@map("pricing_rates")
 }
 

@@ -1,9 +1,12 @@
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
 import CustomersView from "@/components/customers/CustomersView";
+import { getActiveBusiness } from "@/lib/businesses";
 
 export default async function CustomersPage() {
+  const activeBusiness = await getActiveBusiness();
   const customers = await prisma.customer.findMany({
+    where: activeBusiness ? { businessId: activeBusiness.id } : undefined,
     orderBy: { createdAt: "desc" },
     include: {
       jobs: { select: { service: true, status: true, scheduledDate: true } },

@@ -3,6 +3,7 @@ import type { Prisma, ExpenseCategory } from "@prisma/client";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import { expenseInputSchema, serializeExpense, EXPENSE_CATEGORIES } from "@/lib/expenses";
+import { getActiveBusiness } from "@/lib/businesses";
 
 export async function GET(request: Request) {
   const session = await auth();
@@ -18,6 +19,11 @@ export async function GET(request: Request) {
   const includeArchived = searchParams.get("includeArchived") === "true";
 
   const and: Prisma.ExpenseWhereInput[] = [];
+
+  const activeBusiness = await getActiveBusiness();
+  if (activeBusiness) {
+    and.push({ businessId: activeBusiness.id });
+  }
 
   if (!includeArchived) {
     and.push({ archivedAt: null });
@@ -73,11 +79,20 @@ export async function POST(request: Request) {
     );
   }
 
+  const activeBusiness = await getActiveBusiness();
+  if (!activeBusiness) {
+    return NextResponse.json(
+      { error: "Pick a specific business tab (not \"All Businesses\") before adding an expense." },
+      { status: 400 }
+    );
+  }
+
   const data = parsed.data;
   const total = data.amountBeforeTax! + (data.taxPaid ?? 0);
 
   const expense = await prisma.expense.create({
     data: {
+      businessId: activeBusiness.id,
       date: new Date(data.date),
       vendor: data.vendor,
       category: data.category,

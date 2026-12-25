@@ -18,6 +18,7 @@ import {
 } from "@/lib/reports";
 import DateRangeSelector from "@/components/reports/DateRangeSelector";
 import { getDailyForecast, type DayForecast } from "@/lib/weather";
+import { getActiveBusiness } from "@/lib/businesses";
 
 const icons: Record<string, string> = {
   briefcase: "M4 8h16v11H4V8zm4-4h8v4H8V4zm-4 8h16",
@@ -118,37 +119,50 @@ export default async function DashboardPage({ searchParams }: { searchParams: Se
   const session = await auth();
   const firstName = session?.user?.name?.split(" ")[0];
   const { start: todayStart, end: todayEnd } = todayDateRangeUTC();
+  const activeBusiness = await getActiveBusiness();
+  const bizId = activeBusiness?.id;
+  const customerBizFilter = bizId ? { customer: { businessId: bizId } } : {};
 
   // Run in a small number of batches rather than one giant Promise.all —
   // the local ephemeral `prisma dev` connection proxy chokes on too many
   // simultaneous queries. Each batch itself still runs concurrently.
   const [totalCustomers, totalLeads, newLeads, followUpsDue] = await Promise.all([
-    prisma.customer.count(),
-    prisma.lead.count(),
-    prisma.lead.count({ where: { status: "NEW" } }),
-    prisma.lead.count({ where: { followUpDate: { not: null, lte: followUpDueBoundary() } } }),
+    prisma.customer.count({ where: bizId ? { businessId: bizId } : undefined }),
+    prisma.lead.count({ where: bizId ? customerBizFilter : undefined }),
+    prisma.lead.count({ where: { status: "NEW", ...customerBizFilter } }),
+    prisma.lead.count({
+      where: { followUpDate: { not: null, lte: followUpDueBoundary() }, ...customerBizFilter },
+    }),
   ]);
 
   const [todaysJobs, upcomingJobs, completedJobs, nextJob, completedJobsForRevenue, bookedJobsForRevenue] =
     await Promise.all([
       prisma.job.findMany({
-        where: { scheduledDate: { gte: todayStart, lte: todayEnd } },
+        where: { scheduledDate: { gte: todayStart, lte: todayEnd }, ...customerBizFilter },
         include: { customer: true },
         orderBy: { startTime: "asc" },
       }),
       prisma.job.count({
-        where: { scheduledDate: { gte: todayStart }, status: { notIn: ["COMPLETED", "CANCELLED"] } },
+        where: {
+          scheduledDate: { gte: todayStart },
+          status: { notIn: ["COMPLETED", "CANCELLED"] },
+          ...customerBizFilter,
+        },
       }),
-      prisma.job.count({ where: { status: "COMPLETED" } }),
+      prisma.job.count({ where: { status: "COMPLETED", ...customerBizFilter } }),
       prisma.job.findFirst({
-        where: { scheduledDate: { gte: todayStart }, status: { notIn: ["COMPLETED", "CANCELLED"] } },
+        where: {
+          scheduledDate: { gte: todayStart },
+          status: { notIn: ["COMPLETED", "CANCELLED"] },
+          ...customerBizFilter,
+        },
         include: { customer: true },
         orderBy: [{ scheduledDate: "asc" }, { startTime: "asc" }],
       }),
       // Generated Revenue: every completed job's final price (falling back to
       // the quoted price if a final price was never recorded).
       prisma.job.findMany({
-        where: { status: "COMPLETED" },
+        where: { status: "COMPLETED", ...customerBizFilter },
         select: { finalPrice: true, quotedPrice: true },
       }),
       // Expected Revenue: quoted price on every job still ahead of
@@ -156,7 +170,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Se
       // a job's status flips to COMPLETED, since it then drops out of this
       // query and into the one above.
       prisma.job.findMany({
-        where: { status: { notIn: ["COMPLETED", "CANCELLED"] } },
+        where: { status: { notIn: ["COMPLETED", "CANCELLED"] }, ...customerBizFilter },
         select: { quotedPrice: true },
       }),
     ]);
@@ -167,25 +181,25 @@ export default async function DashboardPage({ searchParams }: { searchParams: Se
   );
   const expectedRevenue = bookedJobsForRevenue.reduce((sum, j) => sum + Number(j.quotedPrice ?? 0), 0);
 
-  const operations = await getOperationsStats(range);
-  const sales = await getSalesStats(range);
-  const revenue = await getRevenueStats(range);
-  const expenses = await getExpenseStats(range);
-  const ledger = await getTransactionLedger(range, 50);
+  const operations = await getOperationsStats(range, bizId);
+  const sales = await getSalesStats(range, bizId);
+  const revenue = await getRevenueStats(range, bizId);
+  const expenses = await getExpenseStats(range, bizId);
+  const ledger = await getTransactionLedger(range, 50, bizId);
 
   const [todaysPayments, todaysExpenses] = await Promise.all([
     prisma.payment.findMany({
-      where: { paymentDate: { gte: todayStart, lte: todayEnd } },
+      where: { paymentDate: { gte: todayStart, lte: todayEnd }, ...customerBizFilter },
       include: { customer: true },
       orderBy: { paymentDate: "desc" },
     }),
     prisma.expense.findMany({
-      where: { date: { gte: todayStart, lte: todayEnd }, archivedAt: null },
+      where: { date: { gte: todayStart, lte: todayEnd }, archivedAt: null, ...(bizId ? { businessId: bizId } : {}) },
       orderBy: { date: "desc" },
     }),
   ]);
 
-  const dueForService = await getCustomersDueForService();
+  const dueForService = await getCustomersDueForService(bizId);
 
   const profit = getProfitStats(revenue, expenses);
 
@@ -221,7 +235,9 @@ export default async function DashboardPage({ searchParams }: { searchParams: Se
 
   return (
     <div>
-      <h1 className="text-[1.7rem] font-extrabold tracking-tight text-ink-900 sm:text-3xl">Ironmark Exteriors Dashboard</h1>
+      <h1 className="text-[1.7rem] font-extrabold tracking-tight text-ink-900 sm:text-3xl">
+        {activeBusiness ? activeBusiness.name : "All Businesses"} Dashboard
+      </h1>
       <p className="mt-1.5 text-sm text-ink-900/55">Welcome back{firstName ? `, ${firstName}` : ""}.</p>
 
       {nextJob && (

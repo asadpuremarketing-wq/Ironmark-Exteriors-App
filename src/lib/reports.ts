@@ -117,8 +117,11 @@ export type OperationsStats = {
   jobsBooked: number;
 };
 
-export async function getOperationsStats(range: DateRange): Promise<OperationsStats> {
-  const where = { scheduledDate: { gte: range.start, lte: range.end } };
+export async function getOperationsStats(range: DateRange, businessId?: string): Promise<OperationsStats> {
+  const where = {
+    scheduledDate: { gte: range.start, lte: range.end },
+    ...(businessId ? { customer: { businessId } } : {}),
+  };
   const [jobsScheduled, jobsCompleted, jobsCancelled, jobsBooked] = await Promise.all([
     prisma.job.count({ where }),
     prisma.job.count({ where: { ...where, status: "COMPLETED" } }),
@@ -134,8 +137,11 @@ export type SalesStats = {
   conversionRate: number; // 0-100
 };
 
-export async function getSalesStats(range: DateRange): Promise<SalesStats> {
-  const leadWhere = { dateReceived: { gte: range.start, lte: range.end } };
+export async function getSalesStats(range: DateRange, businessId?: string): Promise<SalesStats> {
+  const leadWhere = {
+    dateReceived: { gte: range.start, lte: range.end },
+    ...(businessId ? { customer: { businessId } } : {}),
+  };
   const [newLeads, bookedLeads] = await Promise.all([
     prisma.lead.count({ where: leadWhere }),
     prisma.lead.count({ where: { ...leadWhere, status: "BOOKED" } }),
@@ -160,10 +166,13 @@ export type RevenueStats = {
  * Invoiced = sum(Invoice.total) where invoiceDate falls in range.
  * Never sum or conflate these two numbers.
  */
-export async function getRevenueStats(range: DateRange): Promise<RevenueStats> {
+export async function getRevenueStats(range: DateRange, businessId?: string): Promise<RevenueStats> {
   const [payments, invoices] = await Promise.all([
     prisma.payment.findMany({
-      where: { paymentDate: { gte: range.start, lte: range.end } },
+      where: {
+        paymentDate: { gte: range.start, lte: range.end },
+        ...(businessId ? { customer: { businessId } } : {}),
+      },
       select: { amount: true },
     }),
     prisma.invoice.findMany({
@@ -171,6 +180,7 @@ export async function getRevenueStats(range: DateRange): Promise<RevenueStats> {
         invoiceDate: { gte: range.start, lte: range.end },
         archivedAt: null,
         status: { notIn: ["CANCELLED"] },
+        ...(businessId ? { customer: { businessId } } : {}),
       },
       select: { total: true },
     }),
@@ -190,9 +200,13 @@ export type ExpenseStats = {
   byCategory: { category: string; total: number }[];
 };
 
-export async function getExpenseStats(range: DateRange): Promise<ExpenseStats> {
+export async function getExpenseStats(range: DateRange, businessId?: string): Promise<ExpenseStats> {
   const expenses = await prisma.expense.findMany({
-    where: { date: { gte: range.start, lte: range.end }, archivedAt: null },
+    where: {
+      date: { gte: range.start, lte: range.end },
+      archivedAt: null,
+      ...(businessId ? { businessId } : {}),
+    },
     select: { total: true, category: true },
   });
 
@@ -232,16 +246,23 @@ export type LedgerEntry = {
   amount: number; // positive = money in (payment), negative = money out (expense)
 };
 
-export async function getTransactionLedger(range: DateRange, limit = 50): Promise<LedgerEntry[]> {
+export async function getTransactionLedger(range: DateRange, limit = 50, businessId?: string): Promise<LedgerEntry[]> {
   const [payments, expenses] = await Promise.all([
     prisma.payment.findMany({
-      where: { paymentDate: { gte: range.start, lte: range.end } },
+      where: {
+        paymentDate: { gte: range.start, lte: range.end },
+        ...(businessId ? { customer: { businessId } } : {}),
+      },
       include: { customer: true, invoice: { select: { invoiceNumber: true } } },
       orderBy: { paymentDate: "desc" },
       take: limit,
     }),
     prisma.expense.findMany({
-      where: { date: { gte: range.start, lte: range.end }, archivedAt: null },
+      where: {
+        date: { gte: range.start, lte: range.end },
+        archivedAt: null,
+        ...(businessId ? { businessId } : {}),
+      },
       orderBy: { date: "desc" },
       take: limit,
     }),
@@ -277,9 +298,12 @@ export type JobsReportRow = {
   revenue: number;
 };
 
-export async function getJobsReport(range: DateRange): Promise<JobsReportRow[]> {
+export async function getJobsReport(range: DateRange, businessId?: string): Promise<JobsReportRow[]> {
   const jobs = await prisma.job.findMany({
-    where: { scheduledDate: { gte: range.start, lte: range.end } },
+    where: {
+      scheduledDate: { gte: range.start, lte: range.end },
+      ...(businessId ? { customer: { businessId } } : {}),
+    },
     select: { service: true, status: true, finalPrice: true, quotedPrice: true },
   });
 
@@ -303,9 +327,12 @@ export type LeadReportRow = {
   conversionRate: number;
 };
 
-export async function getLeadReport(range: DateRange): Promise<LeadReportRow[]> {
+export async function getLeadReport(range: DateRange, businessId?: string): Promise<LeadReportRow[]> {
   const leads = await prisma.lead.findMany({
-    where: { dateReceived: { gte: range.start, lte: range.end } },
+    where: {
+      dateReceived: { gte: range.start, lte: range.end },
+      ...(businessId ? { customer: { businessId } } : {}),
+    },
     select: { leadSource: true, status: true },
   });
 
@@ -342,14 +369,16 @@ export type DueForServiceRow = {
  * configured ServiceReminderInterval for that service. Returns customers
  * who are due (within 1 month of the interval) or overdue (past it).
  */
-export async function getCustomersDueForService(): Promise<DueForServiceRow[]> {
-  const intervals = await prisma.serviceReminderInterval.findMany();
+export async function getCustomersDueForService(businessId?: string): Promise<DueForServiceRow[]> {
+  const intervals = await prisma.serviceReminderInterval.findMany({
+    where: businessId ? { businessId } : undefined,
+  });
   if (intervals.length === 0) return [];
 
   const intervalByService = new Map(intervals.map((i) => [i.service.toLowerCase(), i.months]));
 
   const completedJobs = await prisma.job.findMany({
-    where: { status: "COMPLETED" },
+    where: { status: "COMPLETED", ...(businessId ? { customer: { businessId } } : {}) },
     select: {
       service: true,
       scheduledDate: true,

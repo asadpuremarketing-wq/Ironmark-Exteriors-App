@@ -97,7 +97,7 @@ export async function POST(request: Request) {
     }
   }
 
-  const settings = await getBusinessSettings();
+  const settings = await getBusinessSettings(customer.businessId);
   const taxLabel = data.taxLabel ?? settings.defaultTaxLabel;
   const taxRate = data.taxRate ?? Number(settings.defaultTaxRate);
 

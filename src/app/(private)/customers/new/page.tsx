@@ -1,7 +1,11 @@
 import Link from "next/link";
 import CustomerForm from "@/components/customers/CustomerForm";
+import RequireActiveBusiness from "@/components/RequireActiveBusiness";
+import { getActiveBusiness } from "@/lib/businesses";
 
-export default function NewCustomerPage() {
+export default async function NewCustomerPage() {
+  const activeBusiness = await getActiveBusiness();
+
   return (
     <div className="mx-auto max-w-3xl">
       <Link href="/customers" className="text-sm font-medium text-ink-900/50 hover:text-ink-900">
@@ -12,8 +16,13 @@ export default function NewCustomerPage() {
         New customers default to <span className="font-semibold">Lead</span> status.
       </p>
 
-      <div className="mt-6 rounded-2xl border border-ink-900/10 bg-white p-6 shadow-sm">
-        <CustomerForm mode="create" />
+      <div className="mt-6">
+        <RequireActiveBusiness activeBusiness={activeBusiness} />
+        {activeBusiness && (
+          <div className="rounded-2xl border border-ink-900/10 bg-white p-6 shadow-sm">
+            <CustomerForm mode="create" />
+          </div>
+        )}
       </div>
     </div>
   );

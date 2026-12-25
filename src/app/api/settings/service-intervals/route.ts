@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
+import { getActiveBusiness } from "@/lib/businesses";
 
 export async function GET() {
   const session = await auth();
@@ -9,7 +10,11 @@ export async function GET() {
     return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
   }
 
-  const intervals = await prisma.serviceReminderInterval.findMany({ orderBy: { service: "asc" } });
+  const activeBusiness = await getActiveBusiness();
+  const intervals = await prisma.serviceReminderInterval.findMany({
+    where: activeBusiness ? { businessId: activeBusiness.id } : undefined,
+    orderBy: { service: "asc" },
+  });
   return NextResponse.json({ intervals });
 }
 
@@ -49,6 +54,10 @@ export async function PATCH(request: Request) {
     )
   );
 
-  const intervals = await prisma.serviceReminderInterval.findMany({ orderBy: { service: "asc" } });
+  const activeBusiness = await getActiveBusiness();
+  const intervals = await prisma.serviceReminderInterval.findMany({
+    where: activeBusiness ? { businessId: activeBusiness.id } : undefined,
+    orderBy: { service: "asc" },
+  });
   return NextResponse.json({ intervals });
 }

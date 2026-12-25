@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { generateJobNumber } from "@/lib/jobs";
+import { listBusinesses } from "@/lib/businesses";
 import {
   BOOKING_SLOTS,
   HOUSE_SIZES,
@@ -55,6 +56,15 @@ export async function POST(request: Request) {
   const dayStart = new Date(`${data.date}T00:00:00.000Z`);
   const dayEnd = new Date(`${data.date}T23:59:59.999Z`);
 
+  // The marketing site only ever books Exteriors services (gutter
+  // cleaning, window cleaning, pressure washing) — every online booking
+  // belongs to that brand.
+  const businesses = await listBusinesses();
+  const exteriors = businesses.find((b) => b.slug === "exteriors");
+  if (!exteriors) {
+    return NextResponse.json({ error: "Booking is temporarily unavailable." }, { status: 500, headers });
+  }
+
   try {
     const job = await prisma.$transaction(
       async (tx) => {
@@ -71,12 +81,13 @@ export async function POST(request: Request) {
       }
 
       let customer = await tx.customer.findFirst({
-        where: { OR: [{ phone: data.phone }, { email: data.email }] },
+        where: { businessId: exteriors.id, OR: [{ phone: data.phone }, { email: data.email }] },
       });
 
       if (!customer) {
         customer = await tx.customer.create({
           data: {
+            businessId: exteriors.id,
             firstName: data.firstName,
             lastName: data.lastName,
             phone: data.phone,

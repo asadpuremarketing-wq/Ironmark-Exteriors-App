@@ -3,6 +3,11 @@ import { PrismaClient } from "@prisma/client";
 
 const prisma = new PrismaClient();
 
+const BUSINESSES: { slug: string; name: string }[] = [
+  { slug: "exteriors", name: "Ironmark Exteriors" },
+  { slug: "carpet-cleaning", name: "Ironmark Carpet Cleaning" },
+];
+
 async function main() {
   const email = process.env.ADMIN_EMAIL;
   const password = process.env.ADMIN_INITIAL_PASSWORD;
@@ -36,6 +41,29 @@ async function main() {
 
   console.log(`Owner account ready: ${user.email} (role: ${user.role})`);
 
+  // One login manages every brand run through this app. Upsert-only, so
+  // re-running seed never touches a business that already exists.
+  for (const b of BUSINESSES) {
+    await prisma.business.upsert({ where: { slug: b.slug }, update: {}, create: b });
+  }
+  const exteriors = await prisma.business.findUniqueOrThrow({ where: { slug: "exteriors" } });
+  const carpetCleaning = await prisma.business.findUniqueOrThrow({ where: { slug: "carpet-cleaning" } });
+  console.log(`Businesses ready: ${BUSINESSES.map((b) => b.name).join(", ")}`);
+
+  // One invoice-display settings row per business — same defaults as
+  // before for Exteriors; Carpet Cleaning starts blank for the owner to
+  // fill in under Settings (while that business tab is active).
+  await prisma.businessSettings.upsert({
+    where: { businessId: exteriors.id },
+    update: {},
+    create: { businessId: exteriors.id, businessName: "Ironmark Exteriors" },
+  });
+  await prisma.businessSettings.upsert({
+    where: { businessId: carpetCleaning.id },
+    update: {},
+    create: { businessId: carpetCleaning.id, businessName: "Ironmark Carpet Cleaning" },
+  });
+
   // Sensible default service reminder intervals for a roofing/siding/gutters
   // contractor. Upsert-only, so re-running seed never overwrites intervals
   // the owner has already customized in Settings.
@@ -51,13 +79,32 @@ async function main() {
 
   for (const interval of defaultIntervals) {
     await prisma.serviceReminderInterval.upsert({
-      where: { service: interval.service },
+      where: { businessId_service: { businessId: exteriors.id, service: interval.service } },
       update: {},
-      create: interval,
+      create: { ...interval, businessId: exteriors.id },
     });
   }
 
-  console.log(`Service reminder intervals ready (${defaultIntervals.length} defaults).`);
+  // Carpet Cleaning's own reminder cadence — same "upsert, don't guess
+  // prices" approach, just reasonable recall intervals for the service
+  // type (not dollar figures, so this isn't fabricating pricing).
+  const carpetIntervals: { service: string; months: number }[] = [
+    { service: "Carpet Cleaning", months: 12 },
+    { service: "Upholstery Cleaning", months: 12 },
+    { service: "Area Rug Cleaning", months: 18 },
+    { service: "Tile & Grout Cleaning", months: 18 },
+  ];
+  for (const interval of carpetIntervals) {
+    await prisma.serviceReminderInterval.upsert({
+      where: { businessId_service: { businessId: carpetCleaning.id, service: interval.service } },
+      update: {},
+      create: { ...interval, businessId: carpetCleaning.id },
+    });
+  }
+
+  console.log(
+    `Service reminder intervals ready (${defaultIntervals.length} Exteriors, ${carpetIntervals.length} Carpet Cleaning).`
+  );
 
   // Job Estimator pricing rates. Every ratePerUnit/flatFee/minimumPrice
   // starts at 0 — these are NOT guessed dollar amounts, just the unit
@@ -81,13 +128,39 @@ async function main() {
 
   for (const rate of defaultPricingRates) {
     await prisma.pricingRate.upsert({
-      where: { service: rate.service },
+      where: { businessId_service: { businessId: exteriors.id, service: rate.service } },
       update: {},
-      create: rate,
+      create: { ...rate, businessId: exteriors.id },
     });
   }
 
-  console.log(`Pricing rates ready (${defaultPricingRates.length} services, rates default to $0 until set).`);
+  // Carpet Cleaning's own pricing rate rows — unit structure only, $0
+  // until the owner sets real rates under Settings for that brand.
+  const carpetPricingRates: { service: string; unitLabel: string }[] = [
+    { service: "Carpet Cleaning", unitLabel: "sq ft" },
+    { service: "Upholstery Cleaning", unitLabel: "seat" },
+    { service: "Area Rug Cleaning", unitLabel: "sq ft" },
+    { service: "Stain & Odor Treatment", unitLabel: "area" },
+    { service: "Carpet Repair & Restretching", unitLabel: "sq ft" },
+    { service: "Tile & Grout Cleaning", unitLabel: "sq ft" },
+  ];
+  for (const rate of carpetPricingRates) {
+    await prisma.pricingRate.upsert({
+      where: { businessId_service: { businessId: carpetCleaning.id, service: rate.service } },
+      update: {},
+      create: { ...rate, businessId: carpetCleaning.id },
+    });
+  }
+
+  console.log(
+    `Pricing rates ready (${defaultPricingRates.length} Exteriors, ${carpetPricingRates.length} Carpet Cleaning — all $0 until set).`
+  );
+
+  // Note: backfilling pre-existing Customer/Expense/MarketingSpend rows to
+  // Ironmark Exteriors (the only brand that existed before multi-business
+  // support) is done via raw SQL in the one-time production setup endpoint,
+  // not here — businessId is a required column by the time this schema
+  // applies, so there's nothing left un-tagged in a fresh database.
 }
 
 main()
