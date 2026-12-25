@@ -5,6 +5,16 @@ import { customerFullName, customerLabel } from "@/lib/customers";
 import JobForm from "@/components/jobs/JobForm";
 import RequireActiveBusiness from "@/components/RequireActiveBusiness";
 import { getActiveBusiness, listBusinesses, SERVICES_BY_BUSINESS } from "@/lib/businesses";
+import { serializePricingRate, type PricingRateDTO } from "@/lib/pricing";
+
+async function pricingRatesFor(businessId: string | undefined): Promise<PricingRateDTO[] | undefined> {
+  if (!businessId) return undefined;
+  const rates = await prisma.pricingRate.findMany({
+    where: { businessId },
+    include: { tiers: { orderBy: { sortOrder: "asc" } } },
+  });
+  return rates.map(serializePricingRate);
+}
 
 type SearchParams = Promise<{ customerId?: string; leadId?: string; date?: string; service?: string; quotedPrice?: string }>;
 
@@ -21,6 +31,7 @@ export default async function NewJobPage({ searchParams }: { searchParams: Searc
     const businesses = await listBusinesses();
     const leadBusiness = businesses.find((b) => b.id === lead.customer.businessId);
     const leadServices = leadBusiness ? SERVICES_BY_BUSINESS[leadBusiness.slug] : undefined;
+    const leadPricingRates = await pricingRatesFor(leadBusiness?.id);
 
     return (
       <div className="mx-auto max-w-3xl">
@@ -50,6 +61,7 @@ export default async function NewJobPage({ searchParams }: { searchParams: Searc
               mode="create"
               lockCustomer
               services={leadServices}
+              pricingRates={leadPricingRates}
               initialValues={{
                 customerId: lead.customer.id,
                 customerLabel: customerLabel(lead.customer),
@@ -76,13 +88,17 @@ export default async function NewJobPage({ searchParams }: { searchParams: Searc
   const activeBusiness = preselected ? null : await getActiveBusiness();
 
   let formServices: string[] | undefined;
+  let formBusinessId: string | undefined;
   if (preselected) {
     const businesses = await listBusinesses();
     const preselectedBusiness = businesses.find((b) => b.id === preselected.businessId);
     formServices = preselectedBusiness ? SERVICES_BY_BUSINESS[preselectedBusiness.slug] : undefined;
+    formBusinessId = preselectedBusiness?.id;
   } else if (activeBusiness) {
     formServices = SERVICES_BY_BUSINESS[activeBusiness.slug];
+    formBusinessId = activeBusiness.id;
   }
+  const formPricingRates = await pricingRatesFor(formBusinessId);
 
   return (
     <div className="mx-auto max-w-3xl">
@@ -109,6 +125,7 @@ export default async function NewJobPage({ searchParams }: { searchParams: Searc
         <JobForm
           mode="create"
           services={formServices}
+          pricingRates={formPricingRates}
           initialValues={
             preselected
               ? {

@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { customerLabel } from "@/lib/customers";
 import JobForm from "@/components/jobs/JobForm";
 import { listBusinesses, SERVICES_BY_BUSINESS } from "@/lib/businesses";
+import { serializePricingRate } from "@/lib/pricing";
 
 type Params = Promise<{ id: string }>;
 
@@ -15,6 +16,14 @@ export default async function EditJobPage({ params }: { params: Params }) {
   const businesses = await listBusinesses();
   const jobBusiness = businesses.find((b) => b.id === job.customer.businessId);
   const jobServices = jobBusiness ? SERVICES_BY_BUSINESS[jobBusiness.slug] : undefined;
+  const jobPricingRates = jobBusiness
+    ? (
+        await prisma.pricingRate.findMany({
+          where: { businessId: jobBusiness.id },
+          include: { tiers: { orderBy: { sortOrder: "asc" } } },
+        })
+      ).map(serializePricingRate)
+    : undefined;
 
   return (
     <div className="mx-auto max-w-3xl">
@@ -32,6 +41,7 @@ export default async function EditJobPage({ params }: { params: Params }) {
           mode="edit"
           lockCustomer
           services={jobServices}
+          pricingRates={jobPricingRates}
           initialValues={{
             id: job.id,
             customerId: job.customerId,

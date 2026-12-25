@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { SERVICES, LEAD_SOURCES } from "@/lib/leads";
@@ -9,6 +9,7 @@ import { STATUS_LABELS } from "@/lib/jobs";
 import CustomerPicker from "@/components/leads/CustomerPicker";
 import type { Customer, JobStatus } from "@prisma/client";
 import type { DayForecast } from "@/lib/weather";
+import { estimateJobValue, type PricingRateDTO } from "@/lib/pricing";
 
 type JobFormValues = {
   id?: string;
@@ -36,6 +37,7 @@ type Props = {
   initialValues?: Partial<JobFormValues>;
   lockCustomer?: boolean;
   services?: string[];
+  pricingRates?: PricingRateDTO[];
 };
 
 const emptyValues: JobFormValues = {
@@ -80,7 +82,7 @@ function FormSection({
   );
 }
 
-export default function JobForm({ mode, initialValues, lockCustomer, services }: Props) {
+export default function JobForm({ mode, initialValues, lockCustomer, services, pricingRates }: Props) {
   const router = useRouter();
   const serviceOptions = services && services.length > 0 ? services : SERVICES;
   const [values, setValues] = useState<JobFormValues>({
@@ -92,6 +94,35 @@ export default function JobForm({ mode, initialValues, lockCustomer, services }:
   const [error, setError] = useState("");
   const [duplicateJobId, setDuplicateJobId] = useState<string | null>(null);
   const [weatherByDate, setWeatherByDate] = useState<Map<string, DayForecast>>(new Map());
+
+  // Pricing auto-fill: once the user has typed their own Quoted Price, stop
+  // overwriting it when they change the service/tier/quantity — "customize"
+  // means the field stays fully editable, it just starts out pre-filled.
+  const userEditedPriceRef = useRef(Boolean(initialValues?.quotedPrice));
+  const matchedRate = pricingRates?.find((r) => r.service === values.service);
+  const hasTiers = Boolean(matchedRate?.tiers.length);
+  const [tierId, setTierId] = useState<string>(matchedRate?.tiers[0]?.id ?? "");
+  const [quantity, setQuantity] = useState("1");
+
+  useEffect(() => {
+    setTierId(matchedRate?.tiers[0]?.id ?? "");
+    setQuantity("1");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [values.service]);
+
+  const activeTier = hasTiers ? matchedRate!.tiers.find((t) => t.id === tierId) ?? matchedRate!.tiers[0] : undefined;
+  const activeFormula = activeTier ?? matchedRate;
+  const needsQuantity = Boolean(activeFormula && activeFormula.ratePerUnit > 0);
+  const suggestedPrice = activeFormula
+    ? estimateJobValue(needsQuantity ? Number(quantity) || 0 : 0, activeFormula).estimate
+    : null;
+
+  useEffect(() => {
+    if (userEditedPriceRef.current) return;
+    if (suggestedPrice === null || suggestedPrice <= 0) return;
+    setValues((v) => ({ ...v, quotedPrice: String(suggestedPrice) }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [suggestedPrice]);
 
   useEffect(() => {
     fetch("/api/weather?days=16")
@@ -238,6 +269,39 @@ export default function JobForm({ mode, initialValues, lockCustomer, services }:
               ))}
             </select>
           </div>
+
+          {hasTiers && (
+            <div className="flex flex-col gap-1.5">
+              <label className="text-sm font-semibold text-ink-900">Size / Type</label>
+              <select
+                value={tierId}
+                onChange={(e) => setTierId(e.target.value)}
+                className={inputClasses}
+              >
+                {matchedRate!.tiers.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          {!hasTiers && needsQuantity && (
+            <div className="flex flex-col gap-1.5">
+              <label className="text-sm font-semibold text-ink-900">
+                Quantity {matchedRate ? `(${matchedRate.unitLabel})` : ""}
+              </label>
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                value={quantity}
+                onChange={(e) => setQuantity(e.target.value)}
+                className={inputClasses}
+              />
+            </div>
+          )}
 
           <div className="flex flex-col gap-1.5">
             <label className="text-sm font-semibold text-ink-900">Status</label>
@@ -401,10 +465,20 @@ export default function JobForm({ mode, initialValues, lockCustomer, services }:
                 min="0"
                 step="0.01"
                 value={values.quotedPrice}
-                onChange={(e) => update("quotedPrice", e.target.value)}
+                onChange={(e) => {
+                  userEditedPriceRef.current = true;
+                  update("quotedPrice", e.target.value);
+                }}
                 className={`${inputClasses} w-full pl-7`}
               />
             </div>
+            {matchedRate && (
+              <p className="mt-1 text-xs text-ink-900/45">
+                {suggestedPrice
+                  ? `Suggested from Pricing Rates: $${suggestedPrice.toFixed(2)}. Edit the field above to use a custom price instead.`
+                  : "No rate configured for this service — enter a custom price."}
+              </p>
+            )}
           </div>
 
           {mode === "edit" && (
